@@ -1824,7 +1824,7 @@
                 <div class="space-y-1.5">
                     <div class="flex justify-between items-baseline">
                         <h3 class="font-bold text-slate-800 text-sm">오늘 당질</h3>
-                        <span class="text-xs"><b id="carb-text-gauge" class="text-emerald-600">0g</b> <span class="text-slate-400 ml-1">당류 <span id="sugar-text-gauge">0g</span></span></span>
+                        <span class="text-xs"><b id="carb-text-gauge" class="text-emerald-600">0g</b> <span class="text-slate-400 ml-1">당류 <span id="sugar-text-gauge">0g</span></span> <span class="text-slate-400 ml-1">· <b id="kcal-text-gauge" class="text-slate-700">0</b> kcal</span></span>
                     </div>
                     <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden"><div id="carb-bar-gauge" class="h-2 rounded-full bg-emerald-500 transition-all duration-500" style="width:0%"></div></div>
                 </div>
@@ -2881,9 +2881,13 @@ function mealCard(cat, it) {
             <span class="w-2.5 h-2.5 rounded-full shrink-0 ${dot}" title="${v ? v.label : ''}"></span>
             <div class="flex-1 min-w-0">
                 <p class="text-sm font-bold text-slate-800 truncate">${esc(it.name)}</p>
-                <p class="text-[11px] text-slate-400">${v ? v.label : ''}</p>
+                <p class="text-[11px] text-slate-400 truncate">${v ? v.label : ''}</p>
             </div>
             <div class="text-right shrink-0">
+                <p class="text-sm font-bold text-slate-800">${fmtNum(it.calories)}<span class="text-[10px] font-semibold text-slate-400"> kcal</span></p>
+                <p class="text-[11px] text-slate-400">칼로리</p>
+            </div>
+            <div class="text-right shrink-0 pl-2 border-l border-slate-200">
                 <p class="text-sm font-bold ${net != null && mealRef() != null && net > mealRef() ? 'text-amber-700' : 'text-slate-800'}">${net == null ? '—' : fmtNum(net) + 'g'}</p>
                 <p class="text-[11px] text-slate-400">당질</p>
             </div>
@@ -2924,6 +2928,7 @@ function renderSavedMeals() {
     const g = totalSugar(), pct = Math.min(Math.round(g / SUGAR_LIMIT * 100), 100);
     $('sugar-text-gauge').textContent = `${fmtNum(g)}g`;
     $('sugar-text-gauge').className = g >= SUGAR_LIMIT ? 'text-rose-600 font-bold' : '';
+    if ($('kcal-text-gauge')) $('kcal-text-gauge').textContent = fmtNum(sumOf(allItems(), 'kcal'));
 }
 
 // ---------- 추천 영상 (처방 단계별 1개) ----------
