@@ -2543,11 +2543,20 @@ function netCarb(it) { if (it.carb == null) return null; return Math.max(0, Math
 function glOf(it) { const n = netCarb(it); return (it.gi != null && n != null) ? Math.round(it.gi * n / 100) : null; }
 function giLabel(gi) { return gi == null ? '' : gi <= 55 ? '낮음' : gi <= 69 ? '중간' : '높음'; }
 function glLabel(gl) { return gl == null ? '' : gl <= 10 ? '낮음' : gl <= 19 ? '중간' : '높음'; }
-function localVerdict(n) {
+// 당뇨 적합도 (1인분 기준 참고선). name·cat이 있으면 음식 종류도 함께 봐요
+//  - 우유·플레인 요거트·생과일의 당은 대부분 원래 들어 있는 당(유당·과당)이라 '당류' 기준을 그대로 적용하지 않아요
+//  - 라면·국수·빵·떡·흰밥 같은 정제 탄수화물은 혈당을 빨리 올려서, 당질이 20g 넘으면 최소 '주의'
+const NATURAL_SUGAR = /우유|플레인|그릭|무가당|생것|바나나|사과|귤|딸기|토마토|키위|배$|포도|블루베리/;
+const ADDED_SUGAR = /가당|딸기우유|초코|바닐라|허니|시럽|잼|과즙음료|맛$/;
+const REFINED = /라면|국수|우동|짜장|자장|짬뽕|냉면|파스타|스파게티|칼국수|수제비|빵|떡|케이크|과자|쿠키|도넛|와플|쌀밥|공기밥|흰밥|백미|김밥|볶음밥|덮밥/;
+function localVerdict(n, name = '', cat = '') {
     const v = k => n[k] ?? 0, M = mealRef() || 60;
     const c = Math.max(0, v('carb') - v('fiber'));
-    if (c > M * 1.5 || v('sugar') > 20 || v('sodium') > 2500) return 'limit';
-    if (c > M || v('sugar') > 10 || v('sodium') > 1500 || v('fat') > 30) return 'caution';
+    const natural = (/우유류|과일류/.test(cat) || NATURAL_SUGAR.test(name)) && !ADDED_SUGAR.test(name);
+    const sug = natural ? 0 : v('sugar');
+    const refined = /면 및 만두류|빵 및 과자류/.test(cat) || REFINED.test(name);
+    if (c > M * 1.5 || sug > 20 || v('sodium') > 2500) return 'limit';
+    if (c > M || sug > 10 || v('sodium') > 1500 || v('fat') > 30 || (refined && c >= 20) || (natural && c > 30)) return 'caution';
     return 'good';
 }
 function fmtNum(v) { return v == null ? '—' : (Math.round(v * 10) / 10).toLocaleString(); }
@@ -2567,13 +2576,15 @@ const RAW_ROWS = [["풀가사리류_불등풀가사리_줄기_말린것_부산_2
 const RAW_DEF = {'육류':100,'어패류 및 기타 수산물':100,'과일류':150,'채소류':70,'곡류':90,'난류':50,'우유류':200,'두류':50,'감자 및 전분류':150,'버섯류':50,'견과 및 종실류':30,'해조류':10,'당류':10,'유지류':10,'조미료류':10,'차류':200,'기타':100};
 // 흔히 '1개'로 먹는 것의 대략 무게(먹는 부분 기준, 추정값)
 const RAW_ONE = {'바나나':100,'사과':200,'배':300,'귤':80,'오렌지':150,'키위':80,'복숭아':150,'달걀':50,'계란':50,'고구마':150,'감자':150,'토마토':150,'아보카도':100};
-function fdbKey(s) { return String(s || '').replace(/[\s·ㆍ.,_\-()\[\]]/g, '').replace(/요구르트/g, '요거트').toLowerCase(); }
+function fdbKey(s) { return String(s || '').replace(/[\s·ㆍ.,_\-()\[\]\/]/g, '').replace(/요구르트/g, '요거트').toLowerCase(); }
 function fdbInit() {
     if (FDB) return;
     FDB = FDB_RAW.map(r => {
         const [name, rep, ci, u, w, kcal, carb, sugar, fiber, protein, fat, sodium] = r;
         const paren = (name.match(/\(([^)]+)\)/) || [])[1];
-        const keys = [fdbKey(name), fdbKey(name.split('_')[0]), fdbKey(name.replace(/\([^)]*\)/g, '')), paren && paren.length >= 3 ? fdbKey(paren) : '', fdbKey(rep)].filter(Boolean);
+        const base = name.split('_')[0];
+        const keys = [fdbKey(name), fdbKey(base), fdbKey(name.replace(/\([^)]*\)/g, '')), paren && paren.length >= 3 ? fdbKey(paren) : '', fdbKey(rep),
+            ...(base.includes('/') ? base.split('/').map(fdbKey) : [])].filter(Boolean);   // '밀크티/버블티' → 밀크티, 버블티
         const vkey = name.includes('_') ? fdbKey(name.split('_').slice(1).join('')) : '';
         return { src: 'food', name, rep, cat: FDB_CATS[ci], unit: u ? 'ml' : 'g', w, kcal, carb, sugar, fiber, protein, fat, sodium, k: fdbKey(name), keys, vkey };
     });
@@ -2592,7 +2603,7 @@ function parseAmount(s) {
     if (g) { grams = +g[1]; t = t.replace(g[0], ''); }
     const c = t.match(/(\d+(?:\.\d+)?)\s*(인분|그릇|공기|개|접시|조각|컵|잔|봉지|알)/);
     if (c) { mult = +c[1] || 1; t = t.replace(c[0], ''); }
-    else { const h = t.match(/반\s*(인분|그릇|공기|개|접시)/); if (h) { mult = 0.5; t = t.replace(h[0], ''); } }
+    else { const h = t.match(/반\s*(인분|그릇|공기|개|접시)|\s반$|^반\s/); if (h) { mult = 0.5; t = t.replace(h[0], ' '); } }
     return { name: t.trim(), grams, mult };
 }
 const median = a => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor((b.length - 1) / 2)] : null; };
@@ -2667,9 +2678,9 @@ function buildFdbRecord(hit, input, amt) {
         fiber: r1(hit.fiber), gi: null,
         id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
         name: hit.src === 'raw' ? hit.name.split('_').filter(x => !/^(대표|평균|생것)$/.test(x)).slice(0, 3).join(' ') : hit.name.replace('요구르트(호상)_', '떠먹는 ').replace('요구르트(액상)_', '마시는 ').replace(/_/g, ' '), input,
-        serving: (amt && amt.grams) ? `${amount}${hit.unit}` : hit.perPiece ? `${(amt && amt.mult) || 1}개 (약 ${amount}${hit.unit})` : `1인분 (약 ${amount}${hit.unit})`,
+        serving: (amt && amt.grams) ? `${amount}${hit.unit}` : hit.perPiece ? `${(amt && amt.mult) || 1}개 (약 ${amount}${hit.unit})` : `${(amt && amt.mult && amt.mult !== 1) ? (amt.mult === 0.5 ? '반 ' : amt.mult) : 1}인분 (약 ${amount}${hit.unit})`,
         calories: n.kcal ?? 0, sugar: n.sugar, carb: n.carb, protein: n.protein, fat: n.fat, sodium: n.sodium,
-        estimated: [...est, ...(hit.fiber == null ? ['fiber'] : []), 'gi'], verdict: localVerdict({ ...n, fiber: r1(hit.fiber) }), noAI: true,
+        estimated: [...est, ...(hit.fiber == null ? ['fiber'] : []), 'gi'], verdict: localVerdict({ ...n, fiber: r1(hit.fiber) }, hit.name, hit.cat), noAI: true,
         praise: '', caution: '', tips: [],
         note: (hit.how === 'near' || hit.how === 'variant') ? `'${input}'과 가장 비슷한 「${hit.name}」 값이에요. 다른 후보: ${hit.alts.filter(a => a !== hit.name).slice(0, 3).join(', ') || '없음'}` : '',
         source: `식약처 식품영양성분 DB(${hit.src === 'raw' ? '원재료' : '음식'}) 「${hit.name}」 100${hit.unit}당 값 × ${amount}${hit.unit}` + (carbFromSugar ? ' · 탄수화물 자료가 없어 당류 값으로 계산' : '') + ((amt && amt.grams) ? '' : ' (양을 바꾸려면 "마라탕 600g"처럼 적어 주세요)'),
@@ -2831,14 +2842,14 @@ async function startAIAnalysis() {
             }
             if (exactRef && !amt.grams && amt.mult === 1) {
                 const n = {}; NUT_KEYS.forEach(k => n[k] = exactRef[k]);
-                recs.push(buildMealRecord({ match_id: exactRef.id, food_name: exactRef.name, verdict: localVerdict(n) }, raw, true)); return;
+                recs.push(buildMealRecord({ match_id: exactRef.id, food_name: exactRef.name, verdict: localVerdict(n, exactRef.name) }, raw, true)); return;
             }
             const hit = hit0;
             if (hit) { recs.push(buildFdbRecord(hit, raw, amt)); return; }
             const ref = findRefByName(nm);
             if (!ref) { failed.push(raw); return; }
             const n = {}; NUT_KEYS.forEach(k => n[k] = ref[k]);
-            recs.push(buildMealRecord({ match_id: ref.id, food_name: ref.name, verdict: localVerdict(n) }, raw, true));
+            recs.push(buildMealRecord({ match_id: ref.id, food_name: ref.name, verdict: localVerdict(n, ref.name) }, raw, true));
         });
         addMealRecords(recs, failed, failed.length ? '식약처 음식 DB에서 찾지 못했어요. 이름을 바꿔 보세요 (예: 짜장면 → 자장면, 치킨 → 닭튀김).' : '');
         return;
